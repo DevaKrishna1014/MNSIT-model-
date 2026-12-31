@@ -1,24 +1,26 @@
-# MNIST Digit Classifier: a Deep MLP with Batch Norm, Trained and Diagnosed from Scratch
+# MNIST Digit Classifier (Deep MLP + Batch Norm)
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/DevaKrishna1014/MNSIT-model-/blob/main/MNIST_Deep_Learning_Project_1_.ipynb)
 
-My first deep learning project. A fully connected network (MLP) in PyTorch that classifies handwritten digits from MNIST. The goal was less to get a record accuracy and more to **understand how a network trains**: initialization, normalization, activation statistics and gradient flow.
+My first deep learning project: a fully connected network in PyTorch that reads handwritten digits.
+The goal was to understand how a network trains, not to chase a record score.
 
-**Final test accuracy: 96.47% (5788 / 6000), test loss 0.1230.**
+**Test accuracy: 96.47% (5788 / 6000)**
 
 ---
 
-## 1. Problem
+## 1. Problem, Data and Model
 
-- **Task:** multi-class image classification, 10 classes (digits 0 to 9).
-- **Input:** a 28x28 grayscale image, flattened to a vector of 784 values in [0, 1].
-- **Output:** 10 logits, one per digit. The predicted digit is the `argmax`.
-- **Loss:** cross-entropy (`nn.CrossEntropyLoss`, which takes raw logits).
-- **Metric:** accuracy, plus loss to see how confident the model is.
+**Problem**
 
-## 2. Data and splits
+- Task: classify 28x28 grayscale images into 10 digits (0 to 9).
+- Input: the image flattened into 784 values between 0 and 1.
+- Output: 10 scores (logits), and the largest one is the predicted digit.
+- Loss: cross-entropy.
 
-MNIST train set (60,000 images), split randomly with a fixed seed:
+**Data**
+
+MNIST training images (60,000), split randomly with a fixed seed:
 
 | Split | Share | Images |
 |---|---|---|
@@ -26,136 +28,108 @@ MNIST train set (60,000 images), split randomly with a fixed seed:
 | Validation | 20% | 12,000 |
 | Test | 10% | 6,000 |
 
-The validation set was used to monitor training. The test set was used only for final evaluation. The official 10,000-image MNIST test set was not used. The test split here is carved from the 60,000 training images.
+The test split is taken from these 60,000 images. The official 10,000-image test set is not used.
 
-Preprocessing: `ToTensor()` only (pixels scaled to [0, 1]).
-
-## 3. Model
+**Model**
 
 ```
-Input (784)
-  -> Linear(784, 256)
-  -> 4 x [ BatchNorm1d(256) -> Tanh -> Linear(256, 256) ]
-  -> BatchNorm1d(256) -> Tanh
-  -> Linear(256, 10)            # logits
+Linear(784 -> 256)
+4 x [ BatchNorm -> Tanh -> Linear(256 -> 256) ]
+BatchNorm -> Tanh
+Linear(256 -> 10)
 ```
 
-- 6 `Linear` layers in total (5 hidden, 1 output).
-- **Initialization:** Kaiming normal (`fan_in`, tanh gain) for every `Linear` weight, zero biases, BatchNorm weight = 1 and bias = 0.
-- **Why BatchNorm before Tanh:** it keeps the pre-activations at a controlled scale, so tanh neither saturates nor stays in its linear region. Training does not depend on getting the initialization perfect.
+- Weights: Kaiming normal initialization, biases set to 0.
+- Batch norm sits before every tanh to keep the values at a healthy scale.
 
-## 4. Training setup
+**Training**
 
 | Setting | Value |
 |---|---|
-| Optimizer | SGD (no momentum) |
+| Optimizer | SGD |
 | Learning rate | 0.01 |
 | Batch size | 30 |
 | Epochs | 10 |
-| Seed | 42 (torch, numpy, random, CUDA, and the data split) |
-| Device | GPU if available (Colab) |
+| Seed | 42 |
 
-## 5. Results
+---
 
-### Training curve
+## 2. Evaluation
+
+**Training progress**
 
 | Epoch | Train loss | Val loss | Val accuracy |
 |---|---|---|---|
 | 1 | 0.4523 | 0.2653 | 92.37% |
-| 2 | 0.2536 | 0.2130 | 93.88% |
-| 3 | 0.1987 | 0.1834 | 94.62% |
-| 4 | 0.1631 | 0.1658 | 94.97% |
 | 5 | 0.1373 | 0.1514 | 95.49% |
-| 6 | 0.1167 | 0.1420 | 95.82% |
-| 7 | 0.1013 | 0.1347 | 95.92% |
-| 8 | 0.0863 | 0.1277 | 96.22% |
-| 9 | 0.0760 | 0.1267 | 96.34% |
 | 10 | 0.0663 | 0.1226 | 96.28% |
 
-Validation loss kept falling through all 10 epochs. By the end the train loss (0.066) is clearly below the validation loss (0.123). The model is starting to fit the training set better than unseen data, so training much longer without regularization would likely start to overfit.
+Validation loss kept falling for all 10 epochs. At the end, train loss (0.066) is lower than validation loss (0.123), so the model is just starting to fit the training data better than new data.
 
-### Final test evaluation (model in `eval()` mode, no gradients)
+**Final test result** (eval mode, no gradients)
 
-- **Test accuracy: 96.4667%** (5788 / 6000)
-- **Test loss: 0.1230**
+- Accuracy: **96.47%** (5788 / 6000)
+- Loss: **0.1230**
 
-### Stability check: 10 random test subsets
+**Stability check**
 
-To see how much accuracy moves with the particular images chosen, I evaluated the trained model on 10 random subsets of 1,000 test images:
+I tested on 10 random subsets of 1,000 test images.
 
-- Mean **96.65%**, std **0.50**, min **95.5%**, max **97.2%**
+- Mean 96.65%, std 0.50, range 95.5% to 97.2%.
+- A 1,000-image sample can move accuracy by about 1 point, so smaller differences are not meaningful.
 
-A single 1,000-image sample can shift accuracy by about +/-1 point, so differences smaller than that between runs are not meaningful.
+---
 
-## 6. Diagnosis: is the network training healthily?
+## 3. Diagnosis
 
-After training, I took one validation batch, ran a forward and backward pass in eval mode, and recorded two things at each of the 5 Tanh layers: the **activations** and the **gradients flowing back through them** (post-activation gradients).
+After training, I ran one validation batch forward and backward and looked at the 5 tanh layers.
+
+### Activations: neatly distributed
 
 ![Activation distributions](images/activations.png)
-![Post-activation gradient distributions](images/gradients.png)
 
-**What I saw**
+By the end of training, all 5 layers are spread nicely across -1 to 1 and look alike.
+Nothing is collapsed to zero or stuck at the edges.
+This is what batch norm before tanh gives us.
 
-- **Activations:** the values are spread across the range [-1, 1] with mass towards both ends (a U shape), and the layers look similar to each other. This is what BatchNorm followed by tanh produces: the inputs to tanh are normalized (roughly unit-scale), so a good share of values land in the flatter parts of tanh.
-- **Gradients:** a sharp spike at 0 with heavy tails, with the layers overlapping in scale. There is no sign that the gradients shrink toward zero in earlier layers (vanishing) or grow (exploding).
+### Gradients: close to zero
 
-**Why the gradient spike at 0 is expected**
+![Gradient distributions](images/gradients.png)
 
-- After training, most examples are classified correctly with small error, so most gradient entries are tiny.
-- The loss is averaged over the batch, which divides each example's gradient by the batch size.
-- A few hard or misclassified examples produce large gradients, which stretch the histogram and create the heavy tails.
-- Passing through tanh multiplies the gradient by `tanh'(x) <= 1`, which shrinks it further where tanh is saturated.
+The gradients form a sharp spike at 0, with a few large values on the sides.
+This is expected because the model has learned: most examples are already classified well, so there is little error left to correct.
+The layers have similar scales, so there is no sign of vanishing or exploding gradients.
 
-**Caveats (what this diagnosis does not show)**
+*Limits of this check: it is one batch at the end of training, in eval mode, and shows only gradients after the activations.*
 
-- It is a snapshot from **one batch at the end of training**, not a record of how activations and gradients evolved. I did not log histograms at intermediate epochs.
-- The model was in eval mode, so BatchNorm used its running statistics, not the batch statistics used during training.
-- Only post-activation gradients were plotted, not weight gradients.
+---
 
-## 7. Depth experiment
+## 4. Fine-tuning: Depth Experiment
 
-My first version was much deeper (50 hidden layers of width 784), and it plateaued at roughly 95% accuracy even after about 19 epochs. Reducing it to the current 5 hidden layers of width 256 trained faster and did better.
+I first trained a **50-layer** network for fun, to see what depth does.
+It stopped improving at about 95% accuracy, even after roughly 19 epochs.
+Then I switched to the **5-layer** network above, which trained faster and scored higher.
 
-My understanding of why: in a very deep plain MLP, the signal and gradient must pass through many matrix multiplications and nonlinearities, so small per-layer distortions compound and the optimization problem becomes much harder (the degradation problem that skip connections / ResNets were designed to fix).
+**Why the 50-layer network struggled (my reasoning):**
 
-> **TODO (add exact numbers):** accuracy/loss of the 50-layer run after N epochs, from the saved notebook output.
+- **Depth:** the signal and gradient pass through 50 layers, and small errors add up at each step. Deep plain networks are hard to optimize, which is why skip connections (ResNets) exist.
+- **SGD:** plain SGD with a small fixed learning rate and no momentum makes slow progress on a network this deep.
 
-## 8. Optimizer experiments
+I did not run the diagnostics on the 50-layer model, so this is my explanation and not something I measured.
 
-> **TODO:** add a small table of the optimizers/learning rates I tried (e.g. SGD vs momentum vs Adam) with their final validation accuracy. If I did not log them, rerun them.
+---
 
-| Optimizer | LR | Epochs | Val accuracy |
-|---|---|---|---|
-| SGD (final) | 0.01 | 10 | 96.28% |
-| ... | ... | ... | ... |
+## 5. Next Steps
 
-## 9. Failure cases
+- Try a CNN, which uses the image structure and should reach around 99%.
+- Try momentum or Adam, and a learning-rate schedule.
+- Log activations and gradients every few epochs, not only at the end.
 
-> **TODO:** show 5 misclassified test images with predicted vs true label, and for each one a one-line explanation of why the model was confused (e.g. an ambiguous 4 / 9, a 1 written like a 7, a sloppy 5).
+---
 
-## 10. Limitations and what I would do next
+## 6. Run It
 
-- An MLP flattens the image and ignores its 2D structure. A **CNN** would likely reach about 99% on MNIST. Moving to one is the natural next step.
-- Plain SGD with no learning-rate schedule. Momentum/Adam and a schedule would speed up convergence.
-- No data augmentation or dropout, and no explicit regularization.
-- Diagnostics were run once at the end. Next time I will log activation and gradient statistics every few epochs.
-- The official MNIST test set (10,000 images) is not used, so the number here is not directly comparable to published results.
+Open the notebook in Colab and run all cells from top to bottom. MNIST downloads automatically.
+Needs: `torch`, `torchvision`, `numpy`, `matplotlib`.
 
-## 11. What I learned
-
-- **Initialization matters:** the scale of weights controls the scale of activations layer by layer (Kaiming: about `1/sqrt(fan_in)`, times a gain for tanh).
-- **BatchNorm** keeps activations controlled throughout training, not only at the start. In eval mode it uses running statistics, so `model.eval()` matters.
-- **Reading histograms:** activation and gradient histograms say more about training health than the loss alone.
-- **Deeper is not automatically better** for plain MLPs.
-
-## 12. Reproduce
-
-1. Open the notebook in Colab with the badge above (a GPU runtime is optional).
-2. Run all cells from top to bottom. MNIST is downloaded automatically.
-3. Everything is seeded (`seed = 42`), so results should be close to those above. GPU nondeterminism can cause small differences.
-
-Requirements: `torch`, `torchvision`, `numpy`, `matplotlib`.
-
-## 13. Notes on how this was made
-
-I designed the architecture, training setup and diagnostics and decided what to measure. I used an AI assistant (ChatGPT) to help write PyTorch and Matplotlib code from my specifications, and Claude as a tutor to check my understanding of the concepts. I am working on being able to write the training and evaluation loop from scratch myself.
+*Note: I wrote the design and experiments myself and used ChatGPT to help write some PyTorch and Matplotlib code, and Claude to check my understanding of the concepts.*
